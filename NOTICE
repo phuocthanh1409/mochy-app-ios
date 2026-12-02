@@ -1,0 +1,22 @@
+Mochy iOS (learning port)
+
+This is an independent, unofficial, non-commercial learning project.
+It is not affiliated with or endorsed by the authors listed below.
+
+It is a port/re-implementation for iOS of the Android app:
+  Mochy Music by realidkroo
+  https://github.com/realidkroo/Mochy-Music
+  Licensed under GPL-3.0.
+
+Credits (projects acknowledged by the original Mochy Music README):
+  - ViviMusic by vivizzz007Z
+  - Metrolist by Mostafa Alagamy
+  - SimpMusic by maxrave-dev
+  - ArchiveTune by Rukamori
+  - RiMusic / InnerTube by fast4x
+  - LRCLIB by tranxuanthang
+  - Monochrome Music
+  - AutoEq
+
+This project is released under the GNU General Public License v3.0.
+See the LICENSE file.
