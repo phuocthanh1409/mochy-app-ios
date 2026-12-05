@@ -14,7 +14,7 @@ struct MiniPlayerView: View {
                         Text(error)
                             .font(.caption)
                             .foregroundColor(.red)
-                            .lineLimit(2)
+                            .lineLimit(5)
                     } else {
                         Text(track.subtitle)
                             .font(.caption)

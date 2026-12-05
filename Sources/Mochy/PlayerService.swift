@@ -24,14 +24,14 @@ final class PlayerService: ObservableObject {
         errorMessage = nil
 
         do {
-            let url = try await InnerTubeClient.shared.audioStreamURL(videoId: track.id)
+            let stream = try await InnerTubeClient.shared.audioStream(videoId: track.id)
 
             // The user may have tapped another song while we were loading
             guard current?.id == track.id else { return }
 
             let asset = AVURLAsset(
-                url: url,
-                options: ["AVURLAssetHTTPHeaderFieldsKey": ["User-Agent": InnerTubeClient.iosUserAgent]]
+                url: stream.url,
+                options: ["AVURLAssetHTTPHeaderFieldsKey": ["User-Agent": stream.userAgent]]
             )
             let item = AVPlayerItem(asset: asset)
 
