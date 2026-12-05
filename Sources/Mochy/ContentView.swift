@@ -5,7 +5,7 @@ struct ContentView: View {
         TabView {
             PlaceholderScreen(title: "Home", icon: "house.fill")
                 .tabItem { Label("Home", systemImage: "house.fill") }
-            PlaceholderScreen(title: "Search", icon: "magnifyingglass")
+            SearchView()
                 .tabItem { Label("Search", systemImage: "magnifyingglass") }
             PlaceholderScreen(title: "Library", icon: "music.note.list")
                 .tabItem { Label("Library", systemImage: "music.note.list") }
