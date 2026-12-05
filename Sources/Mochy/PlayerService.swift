@@ -32,9 +32,15 @@ final class PlayerService: ObservableObject {
             // The user may have tapped another song while we were loading
             guard current?.id == track.id else { return }
 
+            let probeInfo = await probe(stream)
+            guard current?.id == track.id else { return }
+
             let asset = AVURLAsset(
                 url: stream.url,
-                options: ["AVURLAssetHTTPHeaderFieldsKey": ["User-Agent": stream.userAgent]]
+                options: [
+                    "AVURLAssetHTTPHeaderFieldsKey": ["User-Agent": stream.userAgent],
+                    "AVURLAssetOutOfBandMIMETypeKey": "audio/mp4"
+                ]
             )
             let item = AVPlayerItem(asset: asset)
 
@@ -56,11 +62,17 @@ final class PlayerService: ObservableObject {
                 .receive(on: DispatchQueue.main)
                 .sink { [weak self] status in
                     guard let self = self, status == .failed else { return }
-                    let detail = item.error?.localizedDescription ?? "unknown error"
-                    var message = "Player failed: \(detail)"
-                    if let code = item.errorLog()?.events.last?.errorStatusCode, code != 0 {
-                        message += " (HTTP \(code))"
+                    var message = "Player failed"
+                    if let nsError = item.error as NSError? {
+                        message += ": \(nsError.domain) \(nsError.code) \(nsError.localizedDescription)"
+                        if let underlying = nsError.userInfo[NSUnderlyingErrorKey] as? NSError {
+                            message += " (\(underlying.domain) \(underlying.code))"
+                        }
                     }
+                    if let event = item.errorLog()?.events.last {
+                        message += " | log: HTTP \(event.errorStatusCode) \(event.errorDomain) \(event.errorComment ?? "")"
+                    }
+                    message += " | \(probeInfo)"
                     self.errorMessage = message
                     self.isPlaying = false
                 }
@@ -99,6 +111,23 @@ final class PlayerService: ObservableObject {
         activateAudioSession()
         player?.play()
         updateNowPlaying()
+    }
+
+    /// Quick test download of the first bytes, to see what the server answers.
+    private func probe(_ stream: StreamInfo) async -> String {
+        var request = URLRequest(url: stream.url)
+        request.setValue(stream.userAgent, forHTTPHeaderField: "User-Agent")
+        request.setValue("bytes=0-1023", forHTTPHeaderField: "Range")
+        do {
+            let (_, response) = try await URLSession.shared.data(for: request)
+            if let http = response as? HTTPURLResponse {
+                let type = http.value(forHTTPHeaderField: "Content-Type") ?? "?"
+                return "probe HTTP \(http.statusCode) \(type)"
+            }
+            return "probe: no HTTP response"
+        } catch {
+            return "probe error: \(error.localizedDescription)"
+        }
     }
 
     // MARK: - System integration
