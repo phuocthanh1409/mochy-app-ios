@@ -1,4 +1,5 @@
 import AVFoundation
+import Combine
 import MediaPlayer
 
 @MainActor
@@ -12,9 +13,10 @@ final class PlayerService: ObservableObject {
 
     private var player: AVPlayer?
     private var endObserver: NSObjectProtocol?
+    private var itemCancellable: AnyCancellable?
+    private var playerCancellable: AnyCancellable?
 
     private init() {
-        configureAudioSession()
         configureRemoteCommands()
     }
 
@@ -22,6 +24,7 @@ final class PlayerService: ObservableObject {
         current = track
         isLoading = true
         errorMessage = nil
+        activateAudioSession()
 
         do {
             let stream = try await InnerTubeClient.shared.audioStream(videoId: track.id)
@@ -48,13 +51,32 @@ final class PlayerService: ObservableObject {
                 }
             }
 
-            if let player = player {
-                player.replaceCurrentItem(with: item)
+            // Report real loading failures instead of pretending to play
+            itemCancellable = item.publisher(for: \.status)
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self] status in
+                    guard let self = self, status == .failed else { return }
+                    let detail = item.error?.localizedDescription ?? "unknown error"
+                    var message = "Player failed: \(detail)"
+                    if let code = item.errorLog()?.events.last?.errorStatusCode, code != 0 {
+                        message += " (HTTP \(code))"
+                    }
+                    self.errorMessage = message
+                    self.isPlaying = false
+                }
+
+            if let existing = player {
+                existing.replaceCurrentItem(with: item)
             } else {
-                player = AVPlayer(playerItem: item)
+                let newPlayer = AVPlayer(playerItem: item)
+                player = newPlayer
+                playerCancellable = newPlayer.publisher(for: \.timeControlStatus)
+                    .receive(on: DispatchQueue.main)
+                    .sink { [weak self] status in
+                        self?.isPlaying = (status != .paused)
+                    }
             }
             player?.play()
-            isPlaying = true
             updateNowPlaying()
         } catch {
             isPlaying = false
@@ -69,23 +91,26 @@ final class PlayerService: ObservableObject {
 
     func pause() {
         player?.pause()
-        isPlaying = false
         updateNowPlaying()
     }
 
     func resume() {
         guard player?.currentItem != nil else { return }
+        activateAudioSession()
         player?.play()
-        isPlaying = true
         updateNowPlaying()
     }
 
     // MARK: - System integration
 
-    private func configureAudioSession() {
+    private func activateAudioSession() {
         let session = AVAudioSession.sharedInstance()
-        try? session.setCategory(.playback, mode: .default)
-        try? session.setActive(true)
+        do {
+            try session.setCategory(.playback, mode: .default)
+            try session.setActive(true)
+        } catch {
+            errorMessage = "Audio session error: \(error.localizedDescription)"
+        }
     }
 
     private func configureRemoteCommands() {
