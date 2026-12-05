@@ -60,8 +60,14 @@ struct SearchView: View {
 
                 List(vm.results) { track in
                     TrackRow(track: track)
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            Task { await PlayerService.shared.play(track) }
+                        }
                 }
                 .listStyle(.plain)
+
+                MiniPlayerView()
             }
             .navigationTitle("Search")
         }
