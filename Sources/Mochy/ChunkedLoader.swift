@@ -65,9 +65,9 @@ final class ChunkedLoader: NSObject, AVAssetResourceLoaderDelegate {
                         shouldWaitForLoadingOfRequestedResource loadingRequest: AVAssetResourceLoadingRequest) -> Bool {
         guard loadingRequest.request.url?.scheme == ChunkedLoader.scheme else { return false }
         let task = Task<Void, Never> { [weak self] in
-    guard let self = self else { return }
-    await self.serve(loadingRequest)
-    }
+            guard let self = self else { return }
+            await self.serve(loadingRequest)
+        }
         store(task, for: loadingRequest)
         return true
     }
