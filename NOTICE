@@ -18,5 +18,13 @@ Credits (projects acknowledged by the original Mochy Music README):
   - Monochrome Music
   - AutoEq
 
+Player client parameters, the "verify the last byte" check used to pick a
+working YouTube client, the chunked asset-loading idea, and player behaviours (queue, interruption
+handling, fallback between loading modes), the Home feed idea (public
+editorial playlists matched to playable songs) and LRCLIB lyrics lookup are adapted from:
+  Mochy iOS by HGPhutJB (pucpucpuc)
+  https://github.com/HGPhutJB/Mochy-iOS
+  Licensed under GPL-3.0.
+
 This project is released under the GNU General Public License v3.0.
 See the LICENSE file.
