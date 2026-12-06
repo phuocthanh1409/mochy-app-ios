@@ -4,31 +4,21 @@ struct ContentView: View {
     var body: some View {
         TabView {
             HomeView()
-                .tabItem { Label("Home", systemImage: "house.fill") }
+                .tabItem {
+                    Label("Home", systemImage: "house.fill")
+                }
+
             SearchView()
-                .tabItem { Label("Search", systemImage: "magnifyingglass") }
-            PlaceholderScreen(title: "Library", icon: "music.note.list")
-                .tabItem { Label("Library", systemImage: "music.note.list") }
-        }
-    }
-}
+                .tabItem {
+                    Label("Search", systemImage: "magnifyingglass")
+                }
 
-struct PlaceholderScreen: View {
-    let title: String
-    let icon: String
-
-    var body: some View {
-        NavigationView {
-            VStack(spacing: 12) {
-                Image(systemName: icon)
-                    .font(.system(size: 48))
-                Text(title)
-                    .font(.title2)
-                Text("Coming soon")
-                    .foregroundColor(.secondary)
-            }
-            .navigationTitle(title)
+            LibraryView()
+                .tabItem {
+                    Label("Library", systemImage: "music.note.list")
+                }
         }
-        .navigationViewStyle(StackNavigationViewStyle())
+        .accentColor(Color(red: 0.63, green: 0.38, blue: 1.0))
+        .preferredColorScheme(.dark)
     }
 }

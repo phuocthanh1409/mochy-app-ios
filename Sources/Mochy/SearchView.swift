@@ -9,20 +9,26 @@ final class SearchViewModel: ObservableObject {
 
     func search() async {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
+        guard !trimmed.isEmpty, !isLoading else { return }
 
         isLoading = true
         errorMessage = nil
+        results = []
+
         do {
             results = try await InnerTubeClient.shared.searchSongs(query: trimmed)
             if results.isEmpty {
-                errorMessage = "No results"
+                errorMessage = "Không tìm thấy bài hát."
             }
         } catch {
-            results = []
-            errorMessage = "Search failed: \(error.localizedDescription)"
+            errorMessage = "Tìm kiếm thất bại: \(error.localizedDescription)"
         }
+
         isLoading = false
+    }
+
+    func play(_ track: Track) {
+        PlayerService.shared.play(queue: results, startingAt: track)
     }
 }
 
@@ -30,72 +36,196 @@ struct SearchView: View {
     @StateObject private var vm = SearchViewModel()
 
     var body: some View {
-        NavigationView {
-            VStack(spacing: 0) {
-                HStack {
-                    Image(systemName: "magnifyingglass")
-                        .foregroundColor(.secondary)
-                    TextField("Songs, artists...", text: $vm.query)
-                        .submitLabel(.search)
-                        .onSubmit {
-                            Task { await vm.search() }
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    Text("Tìm kiếm")
+                        .font(.largeTitle.bold())
+                        .foregroundColor(.white)
+                        .padding(.top, 12)
+
+                    searchField
+
+                    if vm.isLoading {
+                        ProgressView("Đang tìm bài hát…")
+                            .frame(maxWidth: .infinity)
+                            .padding(.top, 24)
+                    } else if let message = vm.errorMessage {
+                        VStack(spacing: 9) {
+                            Image(systemName: "music.magnifyingglass")
+                                .font(.largeTitle)
+                                .foregroundColor(.secondary)
+                            Text(message)
+                                .foregroundColor(.secondary)
                         }
-                        .autocapitalization(.none)
-                        .disableAutocorrection(true)
-                }
-                .padding(10)
-                .background(Color(.secondarySystemBackground))
-                .clipShape(RoundedRectangle(cornerRadius: 10))
-                .padding(.horizontal)
-                .padding(.vertical, 8)
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 36)
+                    } else if !vm.results.isEmpty {
+                        Text("KẾT QUẢ")
+                            .font(.caption.weight(.bold))
+                            .tracking(1.5)
+                            .foregroundColor(.secondary)
+                            .padding(.top, 4)
 
-                if vm.isLoading {
-                    ProgressView().padding()
-                }
-                if let message = vm.errorMessage {
-                    Text(message)
-                        .foregroundColor(.secondary)
-                        .padding()
-                }
-
-                List(vm.results) { track in
-                    TrackRow(track: track)
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            PlayerService.shared.play(queue: vm.results, startingAt: track)
+                        LazyVStack(spacing: 0) {
+                            ForEach(vm.results) { track in
+                                SearchTrackRow(track: track) {
+                                    vm.play(track)
+                                }
+                                Divider()
+                                    .overlay(Color.white.opacity(0.07))
+                                    .padding(.leading, 76)
+                            }
                         }
+                    } else {
+                        searchHint
+                    }
                 }
-                .listStyle(.plain)
-
-                MiniPlayerView()
+                .padding(.horizontal, 20)
+                .padding(.bottom, 22)
             }
-            .navigationTitle("Search")
+
+            MiniPlayerView()
         }
-        .navigationViewStyle(StackNavigationViewStyle())
+        .background(Color.black.ignoresSafeArea())
+    }
+
+    private var searchField: some View {
+        HStack(spacing: 11) {
+            Image(systemName: "magnifyingglass")
+                .font(.body.weight(.semibold))
+                .foregroundColor(.purple)
+
+            TextField("Bài hát, nghệ sĩ", text: $vm.query)
+                .font(.body)
+                .submitLabel(.search)
+                .autocorrectionDisabled()
+                .textInputAutocapitalization(.never)
+                .onSubmit { Task { await vm.search() } }
+
+            if !vm.query.isEmpty {
+                Button {
+                    vm.query = ""
+                    vm.results = []
+                    vm.errorMessage = nil
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundColor(.secondary)
+                }
+                .buttonStyle(.plain)
+            }
+
+            Button {
+                Task { await vm.search() }
+            } label: {
+                Text("Tìm")
+                    .font(.subheadline.weight(.bold))
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 13)
+                    .padding(.vertical, 8)
+                    .background(Color.purple)
+                    .clipShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .disabled(vm.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            .opacity(vm.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.5 : 1)
+        }
+        .padding(.horizontal, 15)
+        .padding(.vertical, 12)
+        .background(Color.white.opacity(0.09))
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
+    private var searchHint: some View {
+        VStack(spacing: 12) {
+            Image(systemName: "waveform")
+                .font(.system(size: 38, weight: .medium))
+                .foregroundColor(.purple.opacity(0.8))
+            Text("Tìm bài hát bạn muốn nghe")
+                .font(.headline)
+                .foregroundColor(.white)
+            Text("Nhập tên bài hát hoặc nghệ sĩ vào ô tìm kiếm.")
+                .font(.subheadline)
+                .foregroundColor(.secondary)
+                .multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.top, 56)
     }
 }
 
-struct TrackRow: View {
+private struct SearchTrackRow: View {
+    @ObservedObject private var library = LibraryStore.shared
     let track: Track
+    let onPlay: () -> Void
 
     var body: some View {
-        HStack(spacing: 12) {
-            AsyncImage(url: track.thumbnailURL) { image in
-                image.resizable().scaledToFill()
-            } placeholder: {
-                Color.gray.opacity(0.3)
+        HStack(spacing: 13) {
+            Button(action: onPlay) {
+                ZStack {
+                    artwork
+                    Image(systemName: "play.fill")
+                        .font(.caption)
+                        .foregroundColor(.white)
+                        .padding(8)
+                        .background(.black.opacity(0.48))
+                        .clipShape(Circle())
+                }
+                .frame(width: 54, height: 54)
+                .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
             }
-            .frame(width: 52, height: 52)
-            .clipShape(RoundedRectangle(cornerRadius: 8))
+            .buttonStyle(.plain)
 
-            VStack(alignment: .leading, spacing: 2) {
-                Text(track.title)
-                    .lineLimit(1)
-                Text(track.subtitle)
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-                    .lineLimit(1)
+            Button(action: onPlay) {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(track.title)
+                        .font(.body.weight(.semibold))
+                        .foregroundColor(.white)
+                        .lineLimit(1)
+
+                    Text(track.subtitle)
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                        .lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+
+            Button {
+                library.toggleFavorite(track)
+            } label: {
+                Image(systemName: library.isFavorite(track) ? "heart.fill" : "heart")
+                    .font(.title3)
+                    .foregroundColor(library.isFavorite(track) ? .pink : .secondary)
+                    .frame(width: 38, height: 48)
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.vertical, 10)
+    }
+
+    @ViewBuilder
+    private var artwork: some View {
+        if let url = track.thumbnailURL {
+            AsyncImage(url: url) { phase in
+                if let image = phase.image {
+                    image.resizable().scaledToFill()
+                } else {
+                    placeholder
+                }
+            }
+        } else {
+            placeholder
+        }
+    }
+
+    private var placeholder: some View {
+        ZStack {
+            Color.white.opacity(0.08)
+            Image(systemName: "music.note")
+                .foregroundColor(.secondary)
         }
     }
 }
