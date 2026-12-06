@@ -62,7 +62,7 @@ struct SearchView: View {
                     TrackRow(track: track)
                         .contentShape(Rectangle())
                         .onTapGesture {
-                            Task { await PlayerService.shared.play(track) }
+                            PlayerService.shared.play(queue: vm.results, startingAt: track)
                         }
                 }
                 .listStyle(.plain)

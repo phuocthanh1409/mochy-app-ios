@@ -3,7 +3,7 @@ import SwiftUI
 struct ContentView: View {
     var body: some View {
         TabView {
-            PlaceholderScreen(title: "Home", icon: "house.fill")
+            HomeView()
                 .tabItem { Label("Home", systemImage: "house.fill") }
             SearchView()
                 .tabItem { Label("Search", systemImage: "magnifyingglass") }

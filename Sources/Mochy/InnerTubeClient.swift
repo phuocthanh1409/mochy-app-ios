@@ -1,10 +1,11 @@
 import Foundation
 
-struct Track: Identifiable, Hashable {
-    let id: String          // YouTube videoId
+struct Track: Identifiable, Hashable, Codable {
+    let id: String          // YouTube videoId ("sp:..." for a Spotify suggestion not matched yet)
     let title: String
     let subtitle: String    // e.g. "Song • Artist • Album • 3:45"
     let thumbnailURL: URL?
+    var duration: Double = 0   // seconds, 0 if unknown
 }
 
 enum InnerTubeError: Error {
