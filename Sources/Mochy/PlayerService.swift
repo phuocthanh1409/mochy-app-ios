@@ -218,6 +218,9 @@ final class PlayerService: ObservableObject {
                 switch status {
                 case .readyToPlay:
                     self.isLoading = false
+                    if let track = self.current {
+                       LibraryStore.shared.recordPlayed(track)
+                    }
                     let itemDuration = item.duration.seconds
                     if self.duration <= 0, itemDuration.isFinite { self.duration = itemDuration }
                     if self.pendingSeek > 1 {
