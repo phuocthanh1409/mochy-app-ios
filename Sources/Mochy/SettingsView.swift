@@ -125,8 +125,7 @@ struct SettingsView: View {
                                         }
                                     }
                                     .overlay {
-                                        Circle()
-                                            .stroke(Color.white.opacity(0.25), lineWidth: 1)
+                                        Circle().stroke(Color.white.opacity(0.25), lineWidth: 1)
                                     }
                             }
                             .buttonStyle(.plain)
@@ -136,9 +135,7 @@ struct SettingsView: View {
                 }
                 .padding(16)
 
-                Divider()
-                    .overlay(Color.white.opacity(0.08))
-                    .padding(.leading, 16)
+                rowDivider
 
                 HStack(spacing: 12) {
                     Image(systemName: "moon.stars.fill")
@@ -150,7 +147,7 @@ struct SettingsView: View {
                         Text("Chế độ tối")
                             .font(.body.weight(.semibold))
                             .foregroundColor(.white)
-                        Text("Giao diện hiện được tối ưu cho nền tối.")
+                        Text("Giao diện được tối ưu cho nền tối.")
                             .font(.caption)
                             .foregroundColor(.secondary)
                     }
@@ -227,11 +224,7 @@ struct SettingsView: View {
             sectionTitle("THÔNG TIN")
 
             VStack(spacing: 0) {
-                settingRow(
-                    icon: "music.note",
-                    title: "Mochy",
-                    value: "Bản học tập"
-                )
+                settingRow(icon: "music.note", title: "Mochy", value: "Bản học tập")
 
                 rowDivider
 
