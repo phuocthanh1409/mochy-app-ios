@@ -9,13 +9,13 @@ struct MiniPlayerView: View {
         Group {
             if let track = player.current {
                 VStack(spacing: 0) {
-                    HStack(spacing: 8) {
+                    HStack(spacing: 10) {
                         Button {
                             showNowPlaying = true
                         } label: {
                             HStack(spacing: 10) {
-                                PlayerArtwork(url: track.thumbnailURL)
-                                    .frame(width: 42, height: 42)
+                                PlayerArtworkView(url: track.thumbnailURL)
+                                    .frame(width: 44, height: 44)
                                     .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
 
                                 VStack(alignment: .leading, spacing: 3) {
@@ -23,27 +23,29 @@ struct MiniPlayerView: View {
                                         .font(.subheadline.weight(.semibold))
                                         .foregroundColor(.white)
                                         .lineLimit(1)
+                                        .truncationMode(.tail)
 
                                     Text(player.errorMessage ?? track.subtitle)
                                         .font(.caption)
-                                        .foregroundColor(player.errorMessage == nil ? .white.opacity(0.68) : .red)
+                                        .foregroundColor(player.errorMessage == nil ? .secondary : .red)
                                         .lineLimit(1)
+                                        .truncationMode(.tail)
                                 }
                                 .frame(maxWidth: .infinity, alignment: .leading)
+                                .layoutPriority(1)
                             }
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .layoutPriority(1)
+                        .frame(maxWidth: .infinity)
 
                         Button {
-                            player.previous()
+                            showLyrics = true
                         } label: {
-                            Image(systemName: "backward.end.fill")
-                                .font(.system(size: 15, weight: .semibold))
-                                .foregroundColor(.white)
-                                .frame(width: 32, height: 44)
-                                .contentShape(Rectangle())
+                            Image(systemName: "quote.bubble")
+                                .font(.system(size: 19, weight: .medium))
+                                .foregroundColor(.white.opacity(0.85))
+                                .frame(width: 36, height: 44)
                         }
                         .buttonStyle(.plain)
 
@@ -52,59 +54,35 @@ struct MiniPlayerView: View {
                         } label: {
                             Group {
                                 if player.isLoading {
-                                    ProgressView()
-                                        .tint(.white)
+                                    ProgressView().tint(.white)
                                 } else {
                                     Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-                                        .font(.system(size: 19, weight: .bold))
+                                        .font(.system(size: 21, weight: .semibold))
                                         .foregroundColor(.white)
                                 }
                             }
-                            .frame(width: 36, height: 44)
-                            .contentShape(Rectangle())
+                            .frame(width: 40, height: 44)
                         }
                         .buttonStyle(.plain)
                         .disabled(player.isLoading)
-
-                        Button {
-                            player.next()
-                        } label: {
-                            Image(systemName: "forward.end.fill")
-                                .font(.system(size: 15, weight: .semibold))
-                                .foregroundColor(.white)
-                                .frame(width: 32, height: 44)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
                     }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 7)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 9)
 
                     GeometryReader { geometry in
                         ZStack(alignment: .leading) {
-                            Color.white.opacity(0.16)
-
-                            Color(red: 0.78, green: 0.63, blue: 1.0)
-                                .frame(
-                                    width: geometry.size.width * progress,
-                                    height: 2
-                                )
+                            Color.white.opacity(0.12)
+                            Color.purple
+                                .frame(width: progressWidth(in: geometry.size.width))
                         }
                     }
                     .frame(height: 2)
+                    .clipped()
                 }
-                .background(.ultraThinMaterial)
-                .background(Color(red: 0.13, green: 0.10, blue: 0.18).opacity(0.78))
-                .clipShape(RoundedRectangle(cornerRadius: 17, style: .continuous))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 17, style: .continuous)
-                        .stroke(Color.white.opacity(0.13), lineWidth: 0.8)
-                }
-                .shadow(color: .black.opacity(0.28), radius: 12, x: 0, y: 5)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
+                .frame(maxWidth: .infinity)
+                .background(Color(red: 0.09, green: 0.08, blue: 0.12))
                 .fullScreenCover(isPresented: $showNowPlaying) {
-                    NowPlayingScreen()
+                    NowPlayingView()
                 }
                 .sheet(isPresented: $showLyrics) {
                     LyricsSheet()
@@ -113,17 +91,18 @@ struct MiniPlayerView: View {
         }
     }
 
-    private var progress: Double {
-        guard player.duration.isFinite, player.duration > 0,
-              player.currentTime.isFinite else { return 0 }
-        return min(max(player.currentTime / player.duration, 0), 1)
+    private func progressWidth(in width: CGFloat) -> CGFloat {
+        guard player.duration > 0, player.currentTime.isFinite else { return 0 }
+        let fraction = min(max(player.currentTime / player.duration, 0), 1)
+        return width * CGFloat(fraction)
     }
 }
 
-private struct NowPlayingScreen: View {
+private struct NowPlayingView: View {
     @ObservedObject private var player = PlayerService.shared
     @ObservedObject private var library = LibraryStore.shared
     @Environment(\.presentationMode) private var presentationMode
+
     @State private var draggingTime: Double?
     @State private var showLyrics = false
     @State private var showQueue = false
@@ -132,98 +111,106 @@ private struct NowPlayingScreen: View {
 
     var body: some View {
         GeometryReader { geometry in
-            let side = artworkSide(size: geometry.size)
+            let screenWidth = geometry.size.width
+            let sideInset: CGFloat = 24
+            let artworkSide = max(0, min(screenWidth - sideInset * 2, geometry.size.height * 0.43))
 
             ZStack {
                 background
 
                 VStack(spacing: 0) {
                     topBar
+                        .frame(width: screenWidth)
+                        .padding(.top, 6)
 
                     if let track = player.current {
                         ScrollView(showsIndicators: false) {
                             VStack(spacing: 0) {
-                                PlayerArtwork(url: track.thumbnailURL)
-                                    .frame(width: side, height: side)
+                                PlayerArtworkView(url: track.thumbnailURL)
+                                    .frame(width: artworkSide, height: artworkSide)
                                     .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
                                     .overlay {
                                         RoundedRectangle(cornerRadius: 20, style: .continuous)
                                             .stroke(Color.white.opacity(0.12), lineWidth: 1)
                                     }
-                                    .shadow(color: .black.opacity(0.32), radius: 18, x: 0, y: 10)
+                                    .shadow(color: .black.opacity(0.35), radius: 18, x: 0, y: 12)
+                                    .frame(maxWidth: .infinity)
                                     .padding(.top, 18)
 
-                                trackDetails(track)
-                                    .padding(.top, 22)
+                                trackInfo(track)
+                                    .frame(width: screenWidth - sideInset * 2)
+                                    .padding(.top, 25)
 
                                 timeline
+                                    .frame(width: screenWidth - sideInset * 2)
+                                    .padding(.top, 22)
+
+                                playbackControls
+                                    .frame(width: screenWidth - sideInset * 2)
                                     .padding(.top, 20)
 
-                                controls
-                                    .padding(.top, 18)
-
                                 bottomActions
-                                    .padding(.top, 16)
-                                    .padding(.bottom, 24)
+                                    .frame(width: screenWidth - sideInset * 2)
+                                    .padding(.top, 22)
+                                    .padding(.bottom, 28)
                             }
-                            .frame(maxWidth: 460)
-                            .frame(maxWidth: .infinity)
-                            .padding(.horizontal, 22)
+                            .frame(width: screenWidth)
                         }
+                        .frame(width: screenWidth)
                     } else {
                         Spacer()
                         Text("Chưa có bài đang phát")
-                            .font(.headline)
                             .foregroundColor(.white.opacity(0.8))
                         Spacer()
                     }
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .frame(width: screenWidth, height: geometry.size.height)
+                .clipped()
             }
-            .frame(width: geometry.size.width, height: geometry.size.height)
+            .frame(width: screenWidth, height: geometry.size.height)
+            .clipped()
         }
+        .ignoresSafeArea(edges: .bottom)
         .preferredColorScheme(.dark)
         .sheet(isPresented: $showLyrics) {
             LyricsSheet()
         }
         .sheet(isPresented: $showQueue) {
-            PlayerQueueScreen()
+            PlayerQueueSheet()
         }
     }
 
-    private func artworkSide(size: CGSize) -> CGFloat {
-        let widthLimit = max(180, size.width - 44)
-        let heightLimit = max(180, size.height * 0.39)
-        return min(widthLimit, heightLimit, 340)
-    }
-
     private var background: some View {
-        ZStack {
-            Color.black
+        GeometryReader { geometry in
+            ZStack {
+                Color.black
 
-            if let url = player.current?.thumbnailURL {
-                AsyncImage(url: url) { image in
-                    image
-                        .resizable()
-                        .scaledToFill()
-                        .blur(radius: 38)
-                        .overlay(Color.black.opacity(0.66))
-                } placeholder: {
-                    Color.black
+                if let url = player.current?.thumbnailURL {
+                    AsyncImage(url: url) { image in
+                        image
+                            .resizable()
+                            .scaledToFill()
+                            .frame(width: geometry.size.width, height: geometry.size.height)
+                            .blur(radius: 38)
+                            .overlay(Color.black.opacity(0.68))
+                            .clipped()
+                    } placeholder: {
+                        Color.black
+                    }
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .clipped()
-            }
 
-            LinearGradient(
-                colors: [
-                    Color.black.opacity(0.24),
-                    Color.black.opacity(0.58),
-                    Color.black.opacity(0.94)
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
+                LinearGradient(
+                    colors: [
+                        Color.black.opacity(0.24),
+                        Color.black.opacity(0.58),
+                        Color.black.opacity(0.94)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            }
+            .frame(width: geometry.size.width, height: geometry.size.height)
+            .clipped()
         }
         .ignoresSafeArea()
     }
@@ -234,33 +221,36 @@ private struct NowPlayingScreen: View {
                 presentationMode.wrappedValue.dismiss()
             } label: {
                 Image(systemName: "chevron.down")
-                    .font(.system(size: 17, weight: .semibold))
+                    .font(.system(size: 18, weight: .semibold))
                     .foregroundColor(.white)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
 
-            Spacer()
+            Spacer(minLength: 8)
 
-            VStack(spacing: 2) {
+            VStack(spacing: 3) {
                 Text("ĐANG PHÁT")
                     .font(.caption2.weight(.bold))
-                    .tracking(1.5)
-                    .foregroundColor(.white.opacity(0.62))
+                    .tracking(1.8)
+                    .foregroundColor(.white.opacity(0.65))
+                    .lineLimit(1)
 
                 Text("Mochy")
                     .font(.subheadline.weight(.semibold))
                     .foregroundColor(.white)
+                    .lineLimit(1)
             }
+            .frame(maxWidth: .infinity)
 
-            Spacer()
+            Spacer(minLength: 8)
 
             Button {
                 showQueue = true
             } label: {
-                Image(systemName: "list.bullet")
-                    .font(.system(size: 18, weight: .semibold))
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 20, weight: .bold))
                     .foregroundColor(.white)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
@@ -268,46 +258,54 @@ private struct NowPlayingScreen: View {
             .buttonStyle(.plain)
         }
         .padding(.horizontal, 14)
-        .padding(.top, 4)
+        .frame(maxWidth: .infinity)
     }
 
-    private func trackDetails(_ track: Track) -> some View {
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 5) {
+    private func trackInfo(_ track: Track) -> some View {
+        HStack(alignment: .center, spacing: 10) {
+            VStack(alignment: .leading, spacing: 6) {
                 Text(track.title)
                     .font(.title3.weight(.bold))
                     .foregroundColor(.white)
                     .lineLimit(2)
+                    .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
 
                 Text(track.subtitle)
                     .font(.subheadline)
                     .foregroundColor(.white.opacity(0.68))
                     .lineLimit(1)
+                    .truncationMode(.tail)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
-
-            Spacer(minLength: 4)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .layoutPriority(1)
 
             Button {
-                library.toggleFavorite(track)
+                guard let current = player.current else { return }
+                library.toggleFavorite(current)
             } label: {
-                Image(systemName: library.isFavorite(track) ? "heart.fill" : "heart")
+                Image(systemName: player.current.map { library.isFavorite($0) } == true ? "heart.fill" : "heart")
                     .font(.system(size: 23, weight: .medium))
-                    .foregroundColor(library.isFavorite(track) ? .pink : .white)
+                    .foregroundColor(player.current.map { library.isFavorite($0) } == true ? .pink : .white)
                     .frame(width: 42, height: 42)
                     .background(Color.white.opacity(0.12))
                     .clipShape(Circle())
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .frame(width: 42)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var timeline: some View {
-        VStack(spacing: 5) {
-            if player.duration.isFinite, player.duration > 0 {
+        VStack(spacing: 7) {
+            if player.duration > 0, player.duration.isFinite {
                 Slider(
                     value: Binding(
-                        get: { draggingTime ?? safeCurrentTime },
+                        get: { min(max(draggingTime ?? player.currentTime, 0), max(player.duration, 1)) },
                         set: { draggingTime = $0 }
                     ),
                     in: 0...max(player.duration, 1),
@@ -319,73 +317,79 @@ private struct NowPlayingScreen: View {
                     }
                 )
                 .tint(accent)
+                .frame(maxWidth: .infinity)
             } else {
                 ProgressView()
                     .tint(accent)
-                    .frame(height: 31)
+                    .frame(maxWidth: .infinity)
             }
 
             HStack {
-                Text(formatTime(draggingTime ?? safeCurrentTime))
-                Spacer()
-                Text("-\(formatTime(max(safeDuration - (draggingTime ?? safeCurrentTime), 0)))")
+                Text(formatTime(draggingTime ?? player.currentTime))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                Text("-\(formatTime(max(player.duration - (draggingTime ?? player.currentTime), 0)))")
+                    .frame(maxWidth: .infinity, alignment: .trailing)
             }
-            .font(.caption2.weight(.semibold))
-            .foregroundColor(accent.opacity(0.95))
+            .font(.caption.weight(.semibold))
+            .foregroundColor(accent.opacity(0.9))
+            .frame(maxWidth: .infinity)
         }
+        .frame(maxWidth: .infinity)
+        .clipped()
     }
 
-    private var controls: some View {
+    private var playbackControls: some View {
         HStack(spacing: 0) {
-            Spacer()
+            Spacer(minLength: 0)
 
             Button {
                 player.previous()
             } label: {
                 Image(systemName: "backward.end.fill")
-                    .font(.system(size: 27, weight: .medium))
+                    .font(.system(size: 29, weight: .medium))
                     .foregroundColor(accent)
-                    .frame(width: 58, height: 56)
+                    .frame(width: 56, height: 60)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
 
-            Spacer()
+            Spacer(minLength: 12)
 
             Button {
                 player.togglePlayPause()
             } label: {
                 Group {
                     if player.isLoading {
-                        ProgressView()
-                            .tint(accent)
+                        ProgressView().tint(accent)
                     } else {
                         Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-                            .font(.system(size: 40, weight: .medium))
+                            .font(.system(size: 44, weight: .medium))
                             .foregroundColor(accent)
                     }
                 }
-                .frame(width: 68, height: 60)
+                .frame(width: 68, height: 64)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .disabled(player.isLoading)
 
-            Spacer()
+            Spacer(minLength: 12)
 
             Button {
                 player.next()
             } label: {
                 Image(systemName: "forward.end.fill")
-                    .font(.system(size: 27, weight: .medium))
+                    .font(.system(size: 29, weight: .medium))
                     .foregroundColor(accent)
-                    .frame(width: 58, height: 56)
+                    .frame(width: 56, height: 60)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
 
-            Spacer()
+            Spacer(minLength: 0)
         }
+        .frame(maxWidth: .infinity)
     }
 
     private var bottomActions: some View {
@@ -393,31 +397,28 @@ private struct NowPlayingScreen: View {
             Button {
                 showLyrics = true
             } label: {
-                Label("Lời bài hát", systemImage: "quote.bubble")
-                    .font(.subheadline.weight(.semibold))
+                Image(systemName: "quote.bubble")
+                    .font(.system(size: 23, weight: .medium))
                     .foregroundColor(accent)
+                    .frame(width: 48, height: 48)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
 
-            Spacer()
+            Spacer(minLength: 0)
 
             Button {
                 showQueue = true
             } label: {
-                Label("Danh sách phát", systemImage: "text.line.first.and.arrowtriangle.forward")
-                    .font(.subheadline.weight(.semibold))
+                Image(systemName: "list.bullet")
+                    .font(.system(size: 23, weight: .medium))
                     .foregroundColor(accent)
+                    .frame(width: 48, height: 48)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
         }
-    }
-
-    private var safeCurrentTime: Double {
-        player.currentTime.isFinite ? max(0, player.currentTime) : 0
-    }
-
-    private var safeDuration: Double {
-        player.duration.isFinite ? max(0, player.duration) : 0
+        .frame(maxWidth: .infinity)
     }
 
     private func formatTime(_ seconds: Double) -> String {
@@ -427,7 +428,7 @@ private struct NowPlayingScreen: View {
     }
 }
 
-private struct PlayerQueueScreen: View {
+private struct PlayerQueueSheet: View {
     @ObservedObject private var player = PlayerService.shared
     @Environment(\.presentationMode) private var presentationMode
 
@@ -439,8 +440,8 @@ private struct PlayerQueueScreen: View {
                         player.play(queue: player.queue, startingAt: track)
                         presentationMode.wrappedValue.dismiss()
                     } label: {
-                        HStack(spacing: 11) {
-                            PlayerArtwork(url: track.thumbnailURL)
+                        HStack(spacing: 12) {
+                            PlayerArtworkView(url: track.thumbnailURL)
                                 .frame(width: 46, height: 46)
                                 .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
 
@@ -455,15 +456,15 @@ private struct PlayerQueueScreen: View {
                                     .foregroundColor(.secondary)
                                     .lineLimit(1)
                             }
-
-                            Spacer(minLength: 4)
+                            .frame(maxWidth: .infinity, alignment: .leading)
 
                             if index == player.index {
                                 Image(systemName: player.isPlaying ? "waveform" : "pause.fill")
                                     .foregroundColor(.purple)
                             }
                         }
-                        .padding(.vertical, 3)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 4)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -485,44 +486,51 @@ private struct PlayerQueueScreen: View {
     }
 }
 
-private struct PlayerArtwork: View {
+private struct PlayerArtworkView: View {
     let url: URL?
 
     var body: some View {
-        Group {
-            if let url = url {
-                AsyncImage(url: url) { phase in
-                    if let image = phase.image {
+        GeometryReader { geometry in
+            Group {
+                if let url = url {
+                    AsyncImage(url: url) { image in
                         image
                             .resizable()
                             .scaledToFill()
-                    } else {
+                            .frame(width: geometry.size.width, height: geometry.size.height)
+                            .clipped()
+                    } placeholder: {
                         placeholder
                     }
+                } else {
+                    placeholder
                 }
-            } else {
-                placeholder
             }
+            .frame(width: geometry.size.width, height: geometry.size.height)
+            .clipped()
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(red: 0.16, green: 0.11, blue: 0.23))
+        .background(Color(red: 0.12, green: 0.09, blue: 0.18))
         .clipped()
     }
 
     private var placeholder: some View {
-        ZStack {
-            LinearGradient(
-                colors: [
-                    Color(red: 0.46, green: 0.25, blue: 0.76),
-                    Color(red: 0.13, green: 0.09, blue: 0.20)
-                ],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
+        GeometryReader { geometry in
+            ZStack {
+                LinearGradient(
+                    colors: [
+                        Color(red: 0.42, green: 0.22, blue: 0.72),
+                        Color(red: 0.12, green: 0.09, blue: 0.18)
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
 
-            Image(systemName: "music.note")
-                .font(.system(size: 34, weight: .medium))
-                .foregroundColor(.white.opacity(0.82))
+                Image(systemName: "music.note")
+                    .font(.system(size: min(38, geometry.size.width * 0.18), weight: .medium))
+                    .foregroundColor(.white.opacity(0.8))
+            }
+            .frame(width: geometry.size.width, height: geometry.size.height)
+            .clipped()
         }
     }
 }
