@@ -18,15 +18,14 @@ final class PlayerService: ObservableObject {
         (index >= 0 && index < queue.count) ? queue[index] : nil
     }
 
-    /// Three ways to load a song, tried in this order if the previous one fails.
     private enum Mode {
-        case direct      // AVPlayer streams the link itself
-        case chunked     // our loader fetches small ranges on demand
-        case download    // download the whole song, then play the file
+        case direct
+        case chunked
+        case download
     }
 
     private var player: AVPlayer?
-    private var loader: ChunkedLoader?           // must stay alive while playing
+    private var loader: ChunkedLoader?
     private var currentStream: StreamInfo?
     private var currentMode: Mode = .direct
     private var requestToken = 0
@@ -46,9 +45,6 @@ final class PlayerService: ObservableObject {
         observeSystemEvents()
     }
 
-    // MARK: - Controls
-
-    /// Plays `track` and keeps the rest of the list as the queue.
     func play(queue newQueue: [Track], startingAt track: Track) {
         guard let start = newQueue.firstIndex(of: track) else { return }
         queue = newQueue
@@ -57,7 +53,11 @@ final class PlayerService: ObservableObject {
     }
 
     func togglePlayPause() {
-        if isPlaying { pause() } else { resume() }
+        if isPlaying {
+            pause()
+        } else {
+            resume()
+        }
     }
 
     func pause() {
@@ -72,7 +72,6 @@ final class PlayerService: ObservableObject {
         updateNowPlaying()
     }
 
-    /// Adds songs to the end of the queue (songs already in it are skipped).
     func append(_ tracks: [Track]) {
         for track in tracks where !queue.contains(track) {
             queue.append(track)
@@ -105,8 +104,6 @@ final class PlayerService: ObservableObject {
         }
     }
 
-    // MARK: - Loading
-
     private func startCurrent() {
         guard let track = current else { return }
         requestToken += 1
@@ -123,12 +120,19 @@ final class PlayerService: ObservableObject {
         activateAudioSession()
         updateNowPlaying()
 
+        if let localURL = OfflineDownloads.shared.fileURL(for: track.id) {
+            attach(AVPlayerItem(url: localURL), token: token)
+            return
+        }
+
         Task {
             do {
                 let stream = try await InnerTubeClient.shared.audioStream(videoId: track.id)
                 guard token == requestToken else { return }
                 currentStream = stream
-                if stream.durationSeconds > 0 { duration = stream.durationSeconds }
+                if stream.durationSeconds > 0 {
+                    duration = stream.durationSeconds
+                }
                 load(stream: stream, mode: .direct, token: token)
             } catch {
                 guard token == requestToken else { return }
@@ -176,7 +180,6 @@ final class PlayerService: ObservableObject {
         }
     }
 
-    /// Current way of loading failed (at the start or in the middle): try the next one from the same position.
     private func fallbackToNextMode(token: Int, reason: String) {
         guard token == requestToken, let stream = currentStream else { return }
         pendingSeek = currentTime
@@ -194,7 +197,9 @@ final class PlayerService: ObservableObject {
         detachObservers()
 
         endObserver = NotificationCenter.default.addObserver(
-            forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main
+            forName: .AVPlayerItemDidPlayToEndTime,
+            object: item,
+            queue: .main
         ) { [weak self] _ in
             Task { @MainActor in
                 guard let self = self, token == self.requestToken else { return }
@@ -202,9 +207,10 @@ final class PlayerService: ObservableObject {
             }
         }
 
-        // A link cut in the middle of the song ends here instead of "failed"
         failObserver = NotificationCenter.default.addObserver(
-            forName: .AVPlayerItemFailedToPlayToEndTime, object: item, queue: .main
+            forName: .AVPlayerItemFailedToPlayToEndTime,
+            object: item,
+            queue: .main
         ) { [weak self] _ in
             Task { @MainActor in
                 self?.fallbackToNextMode(token: token, reason: "Stream interrupted")
@@ -219,18 +225,25 @@ final class PlayerService: ObservableObject {
                 case .readyToPlay:
                     self.isLoading = false
                     if let track = self.current {
-                       LibraryStore.shared.recordPlayed(track)
+                        OfflineDownloads.shared.recordPlayed(track)
                     }
                     let itemDuration = item.duration.seconds
-                    if self.duration <= 0, itemDuration.isFinite { self.duration = itemDuration }
+                    if self.duration <= 0, itemDuration.isFinite {
+                        self.duration = itemDuration
+                    }
                     if self.pendingSeek > 1 {
                         let target = self.pendingSeek
                         self.pendingSeek = 0
                         self.seek(to: target)
                     }
                     self.updateNowPlaying()
+
                 case .failed:
-                    self.fallbackToNextMode(token: token, reason: PlayerService.describeFailure(of: item))
+                    self.fallbackToNextMode(
+                        token: token,
+                        reason: PlayerService.describeFailure(of: item)
+                    )
+
                 default:
                     break
                 }
@@ -252,7 +265,9 @@ final class PlayerService: ObservableObject {
         ) { [weak self] time in
             let seconds = time.seconds
             Task { @MainActor in
-                if seconds.isFinite { self?.currentTime = seconds }
+                if seconds.isFinite {
+                    self?.currentTime = seconds
+                }
             }
         }
 
@@ -312,9 +327,6 @@ final class PlayerService: ObservableObject {
         return message
     }
 
-    // MARK: - System integration
-
-    /// setActive can block for seconds when the system is busy, so it runs off the main thread.
     private func activateAudioSession() {
         audioQueue.async {
             let session = AVAudioSession.sharedInstance()
@@ -326,7 +338,11 @@ final class PlayerService: ObservableObject {
     private func observeSystemEvents() {
         let center = NotificationCenter.default
 
-        center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] note in
+        center.addObserver(
+            forName: AVAudioSession.interruptionNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] note in
             let typeRaw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
             let optionsRaw = note.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt
             Task { @MainActor in
@@ -334,7 +350,11 @@ final class PlayerService: ObservableObject {
             }
         }
 
-        center.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { [weak self] note in
+        center.addObserver(
+            forName: AVAudioSession.routeChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] note in
             let reasonRaw = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt
             Task { @MainActor in
                 self?.handleRouteChange(reasonRaw: reasonRaw)
@@ -343,10 +363,14 @@ final class PlayerService: ObservableObject {
     }
 
     private func handleInterruption(typeRaw: UInt?, optionsRaw: UInt?) {
-        guard let raw = typeRaw, let type = AVAudioSession.InterruptionType(rawValue: raw) else { return }
+        guard let raw = typeRaw,
+              let type = AVAudioSession.InterruptionType(rawValue: raw) else { return }
+
         if type == .began {
             resumeAfterInterruption = isPlaying
-            if isPlaying { pause() }
+            if isPlaying {
+                pause()
+            }
         } else {
             let options = AVAudioSession.InterruptionOptions(rawValue: optionsRaw ?? 0)
             activateAudioSession()
@@ -358,9 +382,9 @@ final class PlayerService: ObservableObject {
         }
     }
 
-    /// Headphones unplugged: pause instead of blasting the speaker.
     private func handleRouteChange(reasonRaw: UInt?) {
-        guard let raw = reasonRaw, let reason = AVAudioSession.RouteChangeReason(rawValue: raw) else { return }
+        guard let raw = reasonRaw,
+              let reason = AVAudioSession.RouteChangeReason(rawValue: raw) else { return }
         if reason == .oldDeviceUnavailable && isPlaying {
             pause()
         }
@@ -368,9 +392,14 @@ final class PlayerService: ObservableObject {
 
     private func configureRemoteCommands() {
         let center = MPRemoteCommandCenter.shared()
-        for command in [center.playCommand, center.pauseCommand, center.togglePlayPauseCommand,
-                        center.nextTrackCommand, center.previousTrackCommand,
-                        center.changePlaybackPositionCommand] {
+        for command in [
+            center.playCommand,
+            center.pauseCommand,
+            center.togglePlayPauseCommand,
+            center.nextTrackCommand,
+            center.previousTrackCommand,
+            center.changePlaybackPositionCommand
+        ] {
             command.isEnabled = true
         }
 
@@ -378,22 +407,27 @@ final class PlayerService: ObservableObject {
             Task { @MainActor in self?.resume() }
             return .success
         }
+
         center.pauseCommand.addTarget { [weak self] _ in
             Task { @MainActor in self?.pause() }
             return .success
         }
+
         center.togglePlayPauseCommand.addTarget { [weak self] _ in
             Task { @MainActor in self?.togglePlayPause() }
             return .success
         }
+
         center.nextTrackCommand.addTarget { [weak self] _ in
             Task { @MainActor in self?.next() }
             return .success
         }
+
         center.previousTrackCommand.addTarget { [weak self] _ in
             Task { @MainActor in self?.previous() }
             return .success
         }
+
         center.changePlaybackPositionCommand.addTarget { [weak self] event in
             guard let positionEvent = event as? MPChangePlaybackPositionCommandEvent else {
                 return .commandFailed
@@ -409,6 +443,7 @@ final class PlayerService: ObservableObject {
             MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
             return
         }
+
         var info: [String: Any] = [
             MPMediaItemPropertyTitle: track.title,
             MPMediaItemPropertyArtist: track.subtitle,
@@ -416,9 +451,11 @@ final class PlayerService: ObservableObject {
             MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? 1.0 : 0.0,
             MPNowPlayingInfoPropertyDefaultPlaybackRate: 1.0
         ]
+
         if duration > 0 {
             info[MPMediaItemPropertyPlaybackDuration] = duration
         }
+
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
         MPNowPlayingInfoCenter.default().playbackState = isPlaying ? .playing : .paused
     }
