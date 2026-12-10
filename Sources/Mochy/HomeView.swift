@@ -61,7 +61,6 @@ final class HomeViewModel: ObservableObject {
 
     func play(shelf: Shelf, at index: Int) async {
         guard shelf.tracks.indices.contains(index) else { return }
-
         let selected = shelf.tracks[index]
         guard let first = await TrackResolver.resolve(selected) else { return }
 
@@ -115,16 +114,20 @@ struct HomeView: View {
                 .padding(.top, 12)
                 .padding(.bottom, 22)
             }
-            .refreshable { await vm.load(force: true) }
+            .refreshable {
+                await vm.load(force: true)
+            }
 
             MiniPlayerView()
         }
         .background(Color.black.ignoresSafeArea())
-        .task { await vm.load() }
+        .task {
+            await vm.load()
+        }
     }
 
     private var header: some View {
-        HStack(alignment: .center) {
+        HStack {
             VStack(alignment: .leading, spacing: 5) {
                 Text("MOCHY")
                     .font(.caption.weight(.heavy))
@@ -162,11 +165,7 @@ struct HomeView: View {
                             .padding(.horizontal, 17)
                             .padding(.vertical, 10)
                             .foregroundColor(vm.filter == filter ? .white : .secondary)
-                            .background(
-                                vm.filter == filter
-                                ? Color.purple
-                                : Color.white.opacity(0.08)
-                            )
+                            .background(vm.filter == filter ? Color.purple : Color.white.opacity(0.08))
                             .clipShape(Capsule())
                     }
                     .buttonStyle(.plain)
@@ -183,28 +182,17 @@ private struct ShelfRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 13) {
-            HStack {
-                Text(shelf.title)
-                    .font(.title3.bold())
-                    .foregroundColor(.white)
-
-                Spacer()
-
-                Image(systemName: "arrow.right")
-                    .font(.caption.weight(.bold))
-                    .foregroundColor(.secondary)
-            }
-            .padding(.horizontal, 20)
+            Text(shelf.title)
+                .font(.title3.bold())
+                .foregroundColor(.white)
+                .padding(.horizontal, 20)
 
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: 14) {
                     ForEach(Array(shelf.tracks.enumerated()), id: \.element.id) { index, track in
-                        Button {
+                        SongCard(track: track, onPlay: {
                             onTap(index)
-                        } label: {
-                            SongCard(track: track)
-                        }
-                        .buttonStyle(.plain)
+                        })
                     }
                 }
                 .padding(.horizontal, 20)
@@ -215,40 +203,88 @@ private struct ShelfRow: View {
 
 private struct SongCard: View {
     @ObservedObject private var library = LibraryStore.shared
+    @ObservedObject private var offline = OfflineDownloads.shared
+
     let track: Track
+    let onPlay: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            ZStack(alignment: .topTrailing) {
-                artwork
-
-                Button {
-                    library.toggleFavorite(track)
-                } label: {
-                    Image(systemName: library.isFavorite(track) ? "heart.fill" : "heart")
-                        .font(.subheadline.weight(.bold))
-                        .foregroundColor(library.isFavorite(track) ? .pink : .white)
-                        .frame(width: 34, height: 34)
-                        .background(.black.opacity(0.55))
-                        .clipShape(Circle())
+            ZStack(alignment: .top) {
+                Button(action: onPlay) {
+                    artwork
+                        .frame(width: 148, height: 148)
+                        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
                 }
                 .buttonStyle(.plain)
+
+                HStack {
+                    downloadButton
+                    Spacer()
+                    favoriteButton
+                }
                 .padding(8)
             }
-            .frame(width: 148, height: 148)
-            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
 
-            Text(track.title)
-                .font(.subheadline.weight(.semibold))
-                .foregroundColor(.white)
-                .lineLimit(1)
+            Button(action: onPlay) {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(track.title)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundColor(.white)
+                        .lineLimit(1)
 
-            Text(track.subtitle)
-                .font(.caption)
-                .foregroundColor(.secondary)
-                .lineLimit(1)
+                    Text(track.subtitle)
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                        .lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
         }
         .frame(width: 148, alignment: .leading)
+    }
+
+    private var downloadButton: some View {
+        Button {
+            if offline.isDownloaded(track) {
+                offline.remove(track)
+            } else {
+                offline.download(track)
+            }
+        } label: {
+            Group {
+                if offline.downloadingIDs.contains(track.id) {
+                    ProgressView()
+                        .tint(.white)
+                } else {
+                    Image(systemName: offline.isDownloaded(track) ? "checkmark" : "arrow.down")
+                        .font(.subheadline.weight(.bold))
+                        .foregroundColor(.white)
+                }
+            }
+            .frame(width: 34, height: 34)
+            .background(.black.opacity(0.58))
+            .clipShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(offline.isDownloaded(track) ? "Xóa bản tải xuống" : "Tải xuống")
+    }
+
+    private var favoriteButton: some View {
+        Button {
+            library.toggleFavorite(track)
+        } label: {
+            Image(systemName: library.isFavorite(track) ? "heart.fill" : "heart")
+                .font(.subheadline.weight(.bold))
+                .foregroundColor(library.isFavorite(track) ? .pink : .white)
+                .frame(width: 34, height: 34)
+                .background(.black.opacity(0.58))
+                .clipShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(library.isFavorite(track) ? "Bỏ yêu thích" : "Thêm vào yêu thích")
     }
 
     @ViewBuilder

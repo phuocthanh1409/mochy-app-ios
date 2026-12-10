@@ -23,6 +23,10 @@ final class OfflineDownloads: ObservableObject {
     }
 
     private init() {
+        try? FileManager.default.createDirectory(
+            at: audioDirectory,
+            withIntermediateDirectories: true
+        )
         load()
     }
 
@@ -49,7 +53,6 @@ final class OfflineDownloads: ObservableObject {
             do {
                 let stream = try await InnerTubeClient.shared.audioStream(videoId: track.id)
                 let temporaryURL = try await AudioDownloader.download(stream: stream, videoId: track.id)
-
                 try FileManager.default.createDirectory(
                     at: audioDirectory,
                     withIntermediateDirectories: true
@@ -67,13 +70,11 @@ final class OfflineDownloads: ObservableObject {
                 if !tracks.contains(where: { $0.id == track.id }) {
                     tracks.insert(track, at: 0)
                 }
-
                 save()
-                downloadingIDs.remove(track.id)
             } catch {
-                downloadingIDs.remove(track.id)
                 errorMessage = error.localizedDescription
             }
+            downloadingIDs.remove(track.id)
         }
     }
 
@@ -85,21 +86,23 @@ final class OfflineDownloads: ObservableObject {
         save()
     }
 
-    func recordPlayed(_ track: Track) {
-        guard !tracks.contains(where: { $0.id == track.id }) else { return }
+    func removeAll() {
+        for track in tracks {
+            if let url = fileURL(for: track.id) {
+                try? FileManager.default.removeItem(at: url)
+            }
+        }
+        tracks.removeAll()
+        save()
     }
 
-    private func load() {
-        try? FileManager.default.createDirectory(
-            at: audioDirectory,
-            withIntermediateDirectories: true
-        )
+    func recordPlayed(_ track: Track) {}
 
+    private func load() {
         guard let data = try? Data(contentsOf: indexURL),
               let stored = try? JSONDecoder().decode(Store.self, from: data) else {
             return
         }
-
         tracks = stored.tracks.filter { fileURL(for: $0.id) != nil }
     }
 

@@ -34,6 +34,7 @@ final class SearchViewModel: ObservableObject {
 
 struct SearchView: View {
     @StateObject private var vm = SearchViewModel()
+    @ObservedObject private var offline = OfflineDownloads.shared
 
     var body: some View {
         VStack(spacing: 0) {
@@ -45,6 +46,13 @@ struct SearchView: View {
                         .padding(.top, 12)
 
                     searchField
+
+                    if let message = offline.errorMessage {
+                        Text(message)
+                            .font(.footnote)
+                            .foregroundColor(.red)
+                            .padding(.horizontal, 4)
+                    }
 
                     if vm.isLoading {
                         ProgressView("Đang tìm bài hát…")
@@ -101,7 +109,9 @@ struct SearchView: View {
                 .submitLabel(.search)
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
-                .onSubmit { Task { await vm.search() } }
+                .onSubmit {
+                    Task { await vm.search() }
+                }
 
             if !vm.query.isEmpty {
                 Button {
@@ -156,23 +166,17 @@ struct SearchView: View {
 
 private struct SearchTrackRow: View {
     @ObservedObject private var library = LibraryStore.shared
+    @ObservedObject private var offline = OfflineDownloads.shared
+
     let track: Track
     let onPlay: () -> Void
 
     var body: some View {
-        HStack(spacing: 13) {
+        HStack(spacing: 11) {
             Button(action: onPlay) {
-                ZStack {
-                    artwork
-                    Image(systemName: "play.fill")
-                        .font(.caption)
-                        .foregroundColor(.white)
-                        .padding(8)
-                        .background(.black.opacity(0.48))
-                        .clipShape(Circle())
-                }
-                .frame(width: 54, height: 54)
-                .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                artwork
+                    .frame(width: 54, height: 54)
+                    .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
             }
             .buttonStyle(.plain)
 
@@ -194,12 +198,33 @@ private struct SearchTrackRow: View {
             .buttonStyle(.plain)
 
             Button {
+                if offline.isDownloaded(track) {
+                    offline.remove(track)
+                } else {
+                    offline.download(track)
+                }
+            } label: {
+                Group {
+                    if offline.downloadingIDs.contains(track.id) {
+                        ProgressView().tint(.white)
+                    } else {
+                        Image(systemName: offline.isDownloaded(track) ? "checkmark" : "arrow.down")
+                            .font(.body.weight(.semibold))
+                            .foregroundColor(offline.isDownloaded(track) ? .green : .secondary)
+                    }
+                }
+                .frame(width: 34, height: 42)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(offline.isDownloaded(track) ? "Xóa bản tải xuống" : "Tải xuống")
+
+            Button {
                 library.toggleFavorite(track)
             } label: {
                 Image(systemName: library.isFavorite(track) ? "heart.fill" : "heart")
                     .font(.title3)
                     .foregroundColor(library.isFavorite(track) ? .pink : .secondary)
-                    .frame(width: 38, height: 48)
+                    .frame(width: 34, height: 42)
             }
             .buttonStyle(.plain)
         }

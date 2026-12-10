@@ -1,6 +1,7 @@
 import SwiftUI
 
 private enum LibrarySection: String, CaseIterable, Identifiable {
+    case downloads = "Đã tải"
     case favorites = "Yêu thích"
     case recent = "Nghe gần đây"
 
@@ -9,10 +10,16 @@ private enum LibrarySection: String, CaseIterable, Identifiable {
 
 struct LibraryView: View {
     @ObservedObject private var library = LibraryStore.shared
-    @State private var selection: LibrarySection = .favorites
+    @ObservedObject private var offline = OfflineDownloads.shared
+    @State private var selection: LibrarySection = .downloads
+    @State private var showClearDownloadsConfirmation = false
 
     private var tracks: [Track] {
-        selection == .favorites ? library.favorites : library.history
+        switch selection {
+        case .downloads: return offline.tracks
+        case .favorites: return library.favorites
+        case .recent: return library.history
+        }
     }
 
     var body: some View {
@@ -22,18 +29,30 @@ struct LibraryView: View {
                     header
                     sectionPicker
 
+                    if let error = offline.errorMessage {
+                        Text(error)
+                            .font(.footnote)
+                            .foregroundColor(.red)
+                    }
+
                     if tracks.isEmpty {
                         emptyState
                     } else {
                         HStack {
-                            Text(selection == .favorites ? "BÀI HÁT ĐÃ LƯU" : "PHÁT GẦN ĐÂY")
+                            Text(sectionHeading)
                                 .font(.caption.weight(.bold))
                                 .tracking(1.4)
                                 .foregroundColor(.secondary)
 
                             Spacer()
 
-                            if selection == .recent {
+                            if selection == .downloads {
+                                Button("Xóa hết") {
+                                    showClearDownloadsConfirmation = true
+                                }
+                                .font(.caption.weight(.semibold))
+                                .foregroundColor(.purple)
+                            } else if selection == .recent {
                                 Button("Xóa lịch sử") {
                                     library.clearHistory()
                                 }
@@ -48,8 +67,11 @@ struct LibraryView: View {
                                 LibraryTrackRow(
                                     track: track,
                                     isFavorite: library.isFavorite(track),
-                                    onPlay: { play(track, at: index) },
-                                    onFavorite: { library.toggleFavorite(track) }
+                                    isDownloaded: offline.isDownloaded(track),
+                                    isDownloading: offline.downloadingIDs.contains(track.id),
+                                    onPlay: { play(track) },
+                                    onFavorite: { library.toggleFavorite(track) },
+                                    onDownload: { toggleDownload(track) }
                                 )
                                 Divider()
                                     .overlay(Color.white.opacity(0.07))
@@ -66,6 +88,26 @@ struct LibraryView: View {
             MiniPlayerView()
         }
         .background(Color.black.ignoresSafeArea())
+        .confirmationDialog(
+            "Xóa toàn bộ bài đã tải?",
+            isPresented: $showClearDownloadsConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button("Xóa bài đã tải", role: .destructive) {
+                offline.removeAll()
+            }
+            Button("Hủy", role: .cancel) {}
+        } message: {
+            Text("Các bài đã tải sẽ bị xóa khỏi thiết bị.")
+        }
+    }
+
+    private var sectionHeading: String {
+        switch selection {
+        case .downloads: return "NHẠC ĐÃ TẢI VỀ"
+        case .favorites: return "BÀI HÁT ĐÃ LƯU"
+        case .recent: return "PHÁT GẦN ĐÂY"
+        }
     }
 
     private var header: some View {
@@ -79,7 +121,7 @@ struct LibraryView: View {
                 .font(.largeTitle.bold())
                 .foregroundColor(.white)
 
-            Text("Nhạc bạn yêu thích và vừa nghe.")
+            Text("Bài tải về vẫn phát được khi không có mạng.")
                 .font(.subheadline)
                 .foregroundColor(.secondary)
         }
@@ -87,45 +129,60 @@ struct LibraryView: View {
     }
 
     private var sectionPicker: some View {
-        HStack(spacing: 8) {
-            ForEach(LibrarySection.allCases) { section in
-                Button {
-                    withAnimation(.easeInOut(duration: 0.18)) {
-                        selection = section
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(LibrarySection.allCases) { section in
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.18)) {
+                            selection = section
+                        }
+                    } label: {
+                        HStack(spacing: 7) {
+                            Image(systemName: icon(for: section))
+                            Text(section.rawValue)
+                            Text("\(count(for: section))")
+                                .opacity(0.7)
+                        }
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundColor(selection == section ? .white : .secondary)
+                        .padding(.horizontal, 13)
+                        .padding(.vertical, 10)
+                        .background(selection == section ? Color.purple : Color.white.opacity(0.08))
+                        .clipShape(Capsule())
                     }
-                } label: {
-                    HStack(spacing: 7) {
-                        Image(systemName: section == .favorites ? "heart.fill" : "clock.fill")
-                        Text(section.rawValue)
-                        Text("\(section == .favorites ? library.favorites.count : library.history.count)")
-                            .opacity(0.7)
-                    }
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundColor(selection == section ? .white : .secondary)
-                    .padding(.horizontal, 13)
-                    .padding(.vertical, 10)
-                    .background(selection == section ? Color.purple : Color.white.opacity(0.08))
-                    .clipShape(Capsule())
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
             }
-            Spacer(minLength: 0)
+        }
+    }
+
+    private func count(for section: LibrarySection) -> Int {
+        switch section {
+        case .downloads: return offline.tracks.count
+        case .favorites: return library.favorites.count
+        case .recent: return library.history.count
+        }
+    }
+
+    private func icon(for section: LibrarySection) -> String {
+        switch section {
+        case .downloads: return "arrow.down.circle.fill"
+        case .favorites: return "heart.fill"
+        case .recent: return "clock.fill"
         }
     }
 
     private var emptyState: some View {
         VStack(spacing: 12) {
-            Image(systemName: selection == .favorites ? "heart" : "clock")
+            Image(systemName: icon(for: selection))
                 .font(.system(size: 42, weight: .light))
                 .foregroundColor(.purple.opacity(0.8))
 
-            Text(selection == .favorites ? "Chưa có bài yêu thích" : "Chưa có lịch sử nghe")
+            Text(emptyTitle)
                 .font(.headline)
                 .foregroundColor(.white)
 
-            Text(selection == .favorites
-                 ? "Chạm biểu tượng trái tim ở một bài hát để lưu vào đây."
-                 : "Những bài bạn nghe sẽ xuất hiện ở đây.")
+            Text(emptyMessage)
                 .font(.subheadline)
                 .foregroundColor(.secondary)
                 .multilineTextAlignment(.center)
@@ -137,7 +194,31 @@ struct LibraryView: View {
         .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 
-    private func play(_ track: Track, at index: Int) {
+    private var emptyTitle: String {
+        switch selection {
+        case .downloads: return "Chưa có nhạc tải về"
+        case .favorites: return "Chưa có bài yêu thích"
+        case .recent: return "Chưa có lịch sử nghe"
+        }
+    }
+
+    private var emptyMessage: String {
+        switch selection {
+        case .downloads: return "Chạm nút tải xuống ở Home hoặc Search để nghe nhạc offline."
+        case .favorites: return "Chạm biểu tượng trái tim ở một bài hát để lưu vào đây."
+        case .recent: return "Những bài bạn nghe sẽ xuất hiện ở đây."
+        }
+    }
+
+    private func toggleDownload(_ track: Track) {
+        if offline.isDownloaded(track) {
+            offline.remove(track)
+        } else {
+            offline.download(track)
+        }
+    }
+
+    private func play(_ track: Track) {
         PlayerService.shared.play(queue: tracks, startingAt: track)
     }
 }
@@ -145,11 +226,14 @@ struct LibraryView: View {
 private struct LibraryTrackRow: View {
     let track: Track
     let isFavorite: Bool
+    let isDownloaded: Bool
+    let isDownloading: Bool
     let onPlay: () -> Void
     let onFavorite: () -> Void
+    let onDownload: () -> Void
 
     var body: some View {
-        HStack(spacing: 13) {
+        HStack(spacing: 11) {
             Button(action: onPlay) {
                 ZStack {
                     artwork
@@ -171,6 +255,7 @@ private struct LibraryTrackRow: View {
                         .font(.body.weight(.semibold))
                         .foregroundColor(.white)
                         .lineLimit(1)
+
                     Text(track.subtitle)
                         .font(.caption)
                         .foregroundColor(.secondary)
@@ -181,11 +266,26 @@ private struct LibraryTrackRow: View {
             }
             .buttonStyle(.plain)
 
+            if !isDownloaded {
+                Button(action: onDownload) {
+                    Group {
+                        if isDownloading {
+                            ProgressView().tint(.white)
+                        } else {
+                            Image(systemName: "arrow.down")
+                                .foregroundColor(.secondary)
+                        }
+                    }
+                    .frame(width: 32, height: 42)
+                }
+                .buttonStyle(.plain)
+            }
+
             Button(action: onFavorite) {
                 Image(systemName: isFavorite ? "heart.fill" : "heart")
                     .font(.title3)
                     .foregroundColor(isFavorite ? .pink : .secondary)
-                    .frame(width: 38, height: 48)
+                    .frame(width: 34, height: 42)
             }
             .buttonStyle(.plain)
         }
