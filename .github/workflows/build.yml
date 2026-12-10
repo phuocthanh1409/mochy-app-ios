@@ -1,35 +1,53 @@
 name: Build IPA
+
 on:
   workflow_dispatch:
+    inputs:
+      publish_release:
+        description: "Tạo GitHub Release kèm IPA"
+        required: true
+        type: boolean
+        default: false
   push:
     branches: [main]
+
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
+
       - run: brew install xcodegen
+
       - run: xcodegen generate
+
       - name: Build
         run: |
           set -o pipefail
           xcodebuild -project Mochy.xcodeproj -scheme Mochy \
             -configuration Release -sdk iphoneos \
             -destination 'generic/platform=iOS' -derivedDataPath build \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
-            2>&1 | tee build.log || {
-              echo "=========== ERRORS ==========="
-              grep -E "error:" build.log | sort -u | head -20 | while read -r line; do
-                echo "::error::${line}"
-              done
-              exit 1
-            }
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""
+
       - name: Package IPA
         run: |
-          mkdir Payload
+          mkdir -p Payload
           cp -R build/Build/Products/Release-iphoneos/Mochy.app Payload/
           zip -qr Mochy.ipa Payload
+
       - uses: actions/upload-artifact@v4
         with:
           name: Mochy-ipa
           path: Mochy.ipa
+
+      - name: Publish GitHub Release
+        if: ${{ (github.event_name == 'push' && contains(github.event.head_commit.message, '[release]')) || (github.event_name == 'workflow_dispatch' && inputs.publish_release) }}
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: mochy-build-${{ github.run_number }}
+          name: Mochy build ${{ github.run_number }}
+          generate_release_notes: true
+          files: Mochy.ipa
